@@ -39,7 +39,9 @@ async def _index(state: AutopsyState, deps: Deps) -> IndexingStatus:
     except Exception:
         logger.exception("vector store indexing failed")
         return IndexingStatus(status="failed", record_count=0, reason="store_unreachable")
-    return IndexingStatus(status="indexed", record_count=count)
+    # "sampled": a big upload indexes its flagged rows and an even share of the rest, not every row (sampling.py).
+    sampled = count < sum(len(e.rows) for e in to_ml_entities(dataset, schema))
+    return IndexingStatus(status="indexed", record_count=count, reason="sampled" if sampled else None)
 
 
 async def run(state: AutopsyState, deps: Deps) -> Completed:

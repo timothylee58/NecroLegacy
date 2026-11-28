@@ -15,6 +15,9 @@ logger = logging.getLogger("necro.embeddings")
 DIM = 384
 VALUE_MAX = 200
 API_BATCH = 256
+# Rows hashed per step. The accumulation buffer, sign, log1p and norm temporaries are all this size, not the whole
+# matrix; at 300,000 rows the float64 originals needed several gigabytes.
+EMBED_CHUNK = 2048
 API_TIMEOUT_SECONDS = 20.0
 EmbeddingFailure = Literal["provider_error", "provider_timeout", "invalid_embedding"]
 
@@ -82,14 +85,18 @@ class HashEmbeddingProvider:
     dim = DIM
 
     def embed(self, texts: Sequence[str], *, deadline: float) -> np.ndarray:
-        out = np.zeros((len(texts), DIM), dtype=np.float64)
-        for i, text in enumerate(texts):
-            if i % 1024 == 0 and time.monotonic() > deadline:
-                raise EmbeddingError("provider_timeout")
-            for token in _tokens(text):
-                bucket, sign = _bucket(token)
-                out[i, bucket] += sign
-        return _l2(np.sign(out) * np.log1p(np.abs(out)))
+        out = np.zeros((len(texts), DIM), dtype=np.float32)
+        for start in range(0, len(texts), EMBED_CHUNK):
+            chunk = texts[start : start + EMBED_CHUNK]
+            counts = np.zeros((len(chunk), DIM), dtype=np.float32)  # whole-number sums, exact in float32
+            for i, text in enumerate(chunk):
+                if (start + i) % 1024 == 0 and time.monotonic() > deadline:
+                    raise EmbeddingError("provider_timeout")
+                for token in _tokens(text):
+                    bucket, sign = _bucket(token)
+                    counts[i, bucket] += sign
+            out[start : start + len(chunk)] = _l2(np.sign(counts) * np.log1p(np.abs(counts)))
+        return out
 
 
 class ApiEmbeddingProvider:

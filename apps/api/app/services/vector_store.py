@@ -20,6 +20,7 @@ from app.services.embeddings import (
     is_valid_matrix,
     record_text,
 )
+from app.services.sampling import pick_rows, row_budgets
 
 logger = logging.getLogger("necro.vector_store")
 
@@ -144,12 +145,23 @@ class IndexRecord:
 def build_records(
     entities: Sequence[Any], anomaly_rows: Mapping[tuple[str, int], Sequence[str]] | None = None
 ) -> list[IndexRecord]:
-    """`entities` are `ml.MlEntity`; the Any avoids a second import path to the same dataclass."""
+    """`entities` are `ml.MlEntity`; the Any avoids a second import path to the same dataclass.
+
+    A session indexes at most about MAX_ROWS records (see sampling.py): every flagged row first, then an even stride
+    over the rest, so a search can always reach the findings."""
     flags = anomaly_rows or {}
+    budgets = row_budgets({e.name: len(e.rows) for e in entities})
     records: list[IndexRecord] = []
     for e in entities:
         names = tuple(n for n, _ in e.fields)
-        for i, row in enumerate(e.rows):
+        budget = budgets[e.name]
+        if budget >= len(e.rows):
+            positions: Sequence[int] = range(len(e.rows))
+        else:
+            flagged = [i for i, number in enumerate(e.row_numbers) if (e.name, number) in flags]
+            positions = pick_rows(len(e.rows), budget, flagged[: budget // 2]).tolist()
+        for i in positions:
+            row = e.rows[i]
             values = tuple(row[j] if j < len(row) else "" for j in range(len(names)))
             records.append(
                 IndexRecord(

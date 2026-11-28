@@ -11,6 +11,7 @@ from sklearn.preprocessing import StandardScaler
 
 from app.schemas.autopsy import Anomaly, SampleRow, SkippedEntity, SpatialPoint
 from app.services.embeddings import EmbeddingError, EmbeddingProvider, is_valid_matrix, record_text
+from app.services.sampling import MAX_ROWS, pick_rows, row_budgets
 from app.services.sanitizer import sanitize_cell
 
 MIN_ROWS = 20
@@ -133,7 +134,9 @@ def _score(entity: MlEntity) -> _Scored | str:
         return "constant_features"
     features = np.hstack(cols)
     forest = IsolationForest(contamination="auto", random_state=42)
-    forest.fit(features)
+    # Each tree sees at most 256 rows anyway, so fitting on a sample of a big entity changes little; every row is still
+    # scored, so an outlier anywhere in the file is found.
+    forest.fit(features if len(features) <= MAX_ROWS else features[pick_rows(len(features), MAX_ROWS)])
     scores = np.round(forest.decision_function(features), 6) + 0.0
     return _Scored(entity, scores, scores < OUTLIER_THRESHOLD, features, names, matrix)
 
@@ -175,10 +178,13 @@ def _anomaly(s: _Scored) -> Anomaly | None:
 
 
 def _embed_all(
-    entities: Sequence[MlEntity], provider: EmbeddingProvider, deadline: float
+    entities: Sequence[MlEntity], provider: EmbeddingProvider, deadline: float, budgets: dict[str, int]
 ) -> tuple[dict[str, np.ndarray], FallbackReason | None]:
+    """Embeds every entity that fits its budget whole. Sampled entities are embedded later, on the rows they keep."""
     out: dict[str, np.ndarray] = {}
     for e in entities:
+        if budgets[e.name] < len(e.rows):
+            continue
         names = [n for n, _ in e.fields]
         texts = [record_text(e.name, names, r) for r in e.rows]
         try:
@@ -191,6 +197,24 @@ def _embed_all(
             return {}, "invalid_embedding"
         out[e.name] = matrix
     return out, None
+
+
+def _sample_coordinates(
+    e: MlEntity, kept: np.ndarray, provider: EmbeddingProvider, deadline: float
+) -> tuple[np.ndarray | None, FallbackReason | None]:
+    """PCA coordinates for the kept rows of a sampled entity; (None, reason) when embedding is unavailable."""
+    names = [n for n, _ in e.fields]
+    texts = [record_text(e.name, names, e.rows[i]) for i in kept]
+    try:
+        matrix = provider.embed(texts, deadline=deadline)
+    except EmbeddingError as exc:
+        return None, exc.reason
+    except Exception:
+        return None, "provider_error"
+    if not is_valid_matrix(matrix, len(texts)):
+        return None, "invalid_embedding"
+    coords = _embedding_coordinates(matrix)
+    return coords, None if coords is not None else "degenerate_embedding"
 
 
 def _sample(points: list[tuple[SpatialPoint, int]]) -> list[SpatialPoint]:
@@ -213,7 +237,8 @@ def score_entities(
 ) -> MlOutcome:
     limit = deadline if deadline is not None else time.monotonic() + EMBEDDING_BUDGET_SECONDS
     outcome = MlOutcome()
-    embeddings, failure = _embed_all(entities, provider, limit)
+    budgets = row_budgets({e.name: len(e.rows) for e in entities})
+    embeddings, failure = _embed_all(entities, provider, limit, budgets)
     outcome.embeddings = embeddings
     reason: FallbackReason | None = failure
     ordered: list[tuple[SpatialPoint, int]] = []
@@ -224,22 +249,33 @@ def score_entities(
             outcome.skipped.append(SkippedEntity(entity=e.name, reason=result))
             continue
         coords: np.ndarray | None = None
-        if e.name in embeddings:
+        # None means every row; otherwise the positions kept for this entity: lowest-scoring flagged rows first
+        # (the table shows at most MAX_POINTS), then an even stride over the healthy ones.
+        kept: np.ndarray | None = None
+        if budgets[e.name] < len(e.rows):
+            worst_first = np.flatnonzero(result.flagged)
+            worst_first = worst_first[np.argsort(result.scores[worst_first], kind="stable")][:MAX_POINTS]
+            kept = pick_rows(len(e.rows), budgets[e.name], worst_first.tolist())
+            if failure is None:
+                coords, why = _sample_coordinates(e, kept, provider, limit)
+                reason = reason or why
+        elif e.name in embeddings:
             coords = _embedding_coordinates(embeddings[e.name])
             if coords is None:
                 reason = reason or "degenerate_embedding"
         if coords is None:
-            coords = _numeric_coordinates(result.features)
+            coords = _numeric_coordinates(result.features if kept is None else result.features[kept])
         anomaly = _anomaly(result)
         if anomaly is not None:
             outcome.anomalies.append(anomaly)
-        for i, row_number in enumerate(e.row_numbers):
+        positions = range(len(e.row_numbers)) if kept is None else kept.tolist()
+        for k, i in enumerate(positions):
             point = SpatialPoint(
                 entity=e.name,
-                row_number=row_number,
-                x=float(coords[i, 0]),
-                y=float(coords[i, 1]),
-                z=float(coords[i, 2]),
+                row_number=e.row_numbers[i],
+                x=float(coords[k, 0]),
+                y=float(coords[k, 1]),
+                z=float(coords[k, 2]),
                 flagged=bool(result.flagged[i]),
                 outlier_score=float(result.scores[i]),
             )
