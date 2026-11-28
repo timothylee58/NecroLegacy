@@ -30,10 +30,15 @@ def new_nonce() -> str:
     return secrets.token_hex(8)
 
 
+def safe_label(label: str) -> str:
+    """The form a label takes inside a prompt: anything outside [A-Za-z0-9_.-] becomes `_`."""
+    return _LABEL.sub("_", label)
+
+
 def wrap_data(label: str, value: str, max_len: int, nonce: str) -> str:
     body = sanitize_value(value, max_len).text
-    safe_label = _LABEL.sub("_", label)
-    return f"<<<NECRO_DATA label={safe_label} nonce={nonce}>>>\n{body}\n<<<END_NECRO_DATA nonce={nonce}>>>"
+    safe = safe_label(label)
+    return f"<<<NECRO_DATA label={safe} nonce={nonce}>>>\n{body}\n<<<END_NECRO_DATA nonce={nonce}>>>"
 
 
 def sanitize_cell(text: str) -> str:

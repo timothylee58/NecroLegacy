@@ -15,8 +15,9 @@ from app.schemas.autopsy import SessionEvent, SessionSnapshot
 logger = logging.getLogger("necro.cache")
 
 # Bump PIPELINE_VERSION whenever a change alters what the pipeline returns for the same bytes (an OCR pass, a new
-# check), so results computed by older code are not replayed for up to a day after the deploy.
-PIPELINE_VERSION = 2
+# check, how model explanations attach), so results computed by older code are not replayed for up to a day after
+# the deploy. 2: local OCR rescue pass. 3: explanations attach by reference and model findings are de-duplicated.
+PIPELINE_VERSION = 3
 KEY_PREFIX = f"necro:result:v{PIPELINE_VERSION}:"
 FORMAT_VERSION = 1
 REDIS_TIMEOUT_SECONDS = 2
