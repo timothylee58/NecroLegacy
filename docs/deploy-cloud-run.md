@@ -161,6 +161,18 @@ shrinking fuses dot-matrix dots into strokes. The faded dot-matrix preset goes f
 in the Vision X-Ray. Only images that stay unsure after that pass go to the vision model. For comparison, the Bedrock setup costs about $0.002 per autopsy with
 `gpt-oss-120b` and about $0.03 to $0.07 when the Claude Sonnet 4.5 fallback answers.
 
+## Large files
+
+The 5 MB limit allows about 300,000 rows. Past 20,000 rows in total, the stages whose memory grows with the row count
+work on a sample: the embeddings, PCA and chart points, and the search index (`app/services/sampling.py`). Every row
+is still scored by the Isolation Forest and the deterministic checks, and flagged rows are always kept in the sample.
+When the index is sampled, `resurrection.indexing.reason` is `sampled`. Measured on a 300,000-row CSV with a 2 GiB
+container limit: before, the ML worker was killed for running out of memory; now the peak is about 900 MiB.
+
+Bump `PIPELINE_VERSION` in `app/services/cache.py` whenever a change alters what the pipeline returns for the same
+bytes. `deploy-api` then runs the three presets after each deploy (a non-blocking step), so the cache holds results
+from the current version before anyone visits.
+
 ## Switching LLM provider
 
 The router talks to one OpenAI-compatible endpoint with one key, so a provider needs a text model and a vision model

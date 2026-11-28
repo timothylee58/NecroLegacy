@@ -77,3 +77,20 @@ jobs:
             sleep 3
           done
           exit 1
+      - name: Run the three presets so their results are cached
+        # Results are cached for 24 hours under a key that carries PIPELINE_VERSION, so a deploy that changes the
+        # pipeline starts with an empty cache. Running the presets here means the first visitor gets an instant
+        # replay instead of a cold run. Never fails the deploy; costs roughly 10,000 LLM tokens.
+        continue-on-error: true
+        run: |
+          url=$(gcloud run services describe "$SERVICE" --project "${{ vars.GCP_PROJECT_ID }}" --region "$REGION" --format 'value(status.url)')
+          for preset in ledger_1994 fnb_pos_corrupted dotmatrix_manifest; do
+            sid=$(curl -fsS -X POST "$url/api/sessions/preset" -H 'Content-Type: application/json' \
+              -d "{\"preset_id\": \"$preset\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')
+            curl -sN --max-time 150 "$url/api/sessions/$sid/events" > "/tmp/$preset.sse" || true
+            if grep -q '"type":"terminal".*"status":"completed"' "/tmp/$preset.sse"; then
+              echo "$preset cached"
+            else
+              echo "::warning::$preset did not complete"
+            fi
+          done
