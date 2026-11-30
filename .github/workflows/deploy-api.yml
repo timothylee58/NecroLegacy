@@ -54,7 +54,39 @@ jobs:
         # One instance only: live sessions are held in memory. Request-based billing (CPU only while a request is
         # open) keeps idle time free; the browser and the MCP server both hold the event stream open while a
         # pipeline runs, so it always has CPU. Instance-based billing would bill every idle minute.
+        #
+        # The LLM comes from the LLM_PROVIDER repository variable: `openai_compatible` (the free tier, AxForge by
+        # default) or `bedrock` (Amazon Bedrock through IAM-user keys). Each branch sets exactly its own environment
+        # and secrets; `--set-env-vars` and `--set-secrets` replace the previous ones, so switching back and forth
+        # leaves nothing of the other provider behind. See docs/deploy-cloud-run.md, "Using Amazon Bedrock".
+        env:
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'openai_compatible' }}
+          WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_PRIMARY_MODEL: ${{ vars.LLM_PRIMARY_MODEL }}
+          LLM_PRIMARY_VISION: ${{ vars.LLM_PRIMARY_VISION }}
+          LLM_FALLBACK_MODEL: ${{ vars.LLM_FALLBACK_MODEL }}
+          LLM_PRIMARY_REASONING_EFFORT: ${{ vars.LLM_PRIMARY_REASONING_EFFORT }}
+          LLM_FALLBACK_REASONING_EFFORT: ${{ vars.LLM_FALLBACK_REASONING_EFFORT }}
+          AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
         run: |
+          secrets="REDIS_URL=necro-redis-url:latest,DATABASE_URL=necro-db-url:latest"
+          case "$LLM_PROVIDER" in
+            bedrock)
+              # gpt-oss only reads text, so images go to Claude; the router skips a text-only primary for them.
+              env_vars="WEB_ORIGIN=${WEB_ORIGIN}@LLM_PROVIDER=bedrock@AWS_REGION=${AWS_REGION}@LLM_PRIMARY_MODEL=${LLM_PRIMARY_MODEL:-openai.gpt-oss-120b-1:0}@LLM_PRIMARY_VISION=${LLM_PRIMARY_VISION:-false}@LLM_FALLBACK_MODEL=${LLM_FALLBACK_MODEL:-global.anthropic.claude-sonnet-4-5-20250929-v1:0}@LLM_FALLBACK_VISION=true@CLIENT_IP_HEADER=x-forwarded-for"
+              secrets="${secrets},AWS_ACCESS_KEY_ID=necro-aws-key-id:latest,AWS_SECRET_ACCESS_KEY=necro-aws-secret:latest"
+              ;;
+            openai_compatible)
+              env_vars="WEB_ORIGIN=${WEB_ORIGIN}@LLM_PROVIDER=openai_compatible@LLM_BASE_URL=${LLM_BASE_URL:-https://api.axforge.ai/v1}@LLM_PRIMARY_MODEL=${LLM_PRIMARY_MODEL:-qwen3.8-flash-next}@LLM_PRIMARY_VISION=${LLM_PRIMARY_VISION:-true}@LLM_FALLBACK_MODEL=${LLM_FALLBACK_MODEL:-qwen3.8-27b}@LLM_FALLBACK_VISION=true@LLM_PRIMARY_REASONING_EFFORT=${LLM_PRIMARY_REASONING_EFFORT}@LLM_FALLBACK_REASONING_EFFORT=${LLM_FALLBACK_REASONING_EFFORT}@CLIENT_IP_HEADER=x-forwarded-for"
+              secrets="${secrets},LLM_API_KEY=necro-llm-key:latest"
+              ;;
+            *)
+              echo "::error::LLM_PROVIDER must be 'bedrock' or 'openai_compatible', got '${LLM_PROVIDER}'"
+              exit 1
+              ;;
+          esac
+          echo "LLM provider: ${LLM_PROVIDER}"
           gcloud run deploy "$SERVICE" \
             --project "${{ vars.GCP_PROJECT_ID }}" \
             --region "$REGION" \
@@ -66,8 +98,8 @@ jobs:
             --cpu-throttling \
             --timeout 3600 \
             --allow-unauthenticated \
-            --set-env-vars "^@^WEB_ORIGIN=${{ vars.WEB_ORIGIN }}@LLM_PROVIDER=openai_compatible@LLM_BASE_URL=${{ vars.LLM_BASE_URL || 'https://api.axforge.ai/v1' }}@LLM_PRIMARY_MODEL=${{ vars.LLM_PRIMARY_MODEL || 'qwen3.8-flash-next' }}@LLM_PRIMARY_VISION=${{ vars.LLM_PRIMARY_VISION || 'true' }}@LLM_FALLBACK_MODEL=${{ vars.LLM_FALLBACK_MODEL || 'qwen3.8-27b' }}@LLM_FALLBACK_VISION=true@LLM_PRIMARY_REASONING_EFFORT=${{ vars.LLM_PRIMARY_REASONING_EFFORT }}@LLM_FALLBACK_REASONING_EFFORT=${{ vars.LLM_FALLBACK_REASONING_EFFORT }}@CLIENT_IP_HEADER=x-forwarded-for" \
-            --set-secrets "REDIS_URL=necro-redis-url:latest,DATABASE_URL=necro-db-url:latest,LLM_API_KEY=necro-llm-key:latest"
+            --set-env-vars "^@^${env_vars}" \
+            --set-secrets "${secrets}"
 
       - name: Check the live health endpoint
         run: |
@@ -81,16 +113,25 @@ jobs:
         # Results are cached for 24 hours under a key that carries PIPELINE_VERSION, so a deploy that changes the
         # pipeline starts with an empty cache. Running the presets here means the first visitor gets an instant
         # replay instead of a cold run. Never fails the deploy; costs roughly 10,000 LLM tokens.
+        #
+        # A run is only cached when nothing transient failed during it. So a preset that completes and is still not
+        # cached on a second request means a model call failed: an exhausted quota (HTTP 402), bad AWS keys or a
+        # model that is not enabled. That is reported as a warning.
         continue-on-error: true
         run: |
           url=$(gcloud run services describe "$SERVICE" --project "${{ vars.GCP_PROJECT_ID }}" --region "$REGION" --format 'value(status.url)')
+          start() {
+            curl -fsS -X POST "$url/api/sessions/preset" -H 'Content-Type: application/json' -d "{\"preset_id\": \"$1\"}"
+          }
+          field() { python3 -c "import json,sys; print(json.load(sys.stdin)['$1'])"; }
           for preset in ledger_1994 fnb_pos_corrupted dotmatrix_manifest; do
-            sid=$(curl -fsS -X POST "$url/api/sessions/preset" -H 'Content-Type: application/json' \
-              -d "{\"preset_id\": \"$preset\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')
+            sid=$(start "$preset" | field session_id)
             curl -sN --max-time 150 "$url/api/sessions/$sid/events" > "/tmp/$preset.sse" || true
-            if grep -q '"type":"terminal".*"status":"completed"' "/tmp/$preset.sse"; then
+            if ! grep -q '"type":"terminal".*"status":"completed"' "/tmp/$preset.sse"; then
+              echo "::warning::$preset did not complete"
+            elif [ "$(start "$preset" | field cached)" = "True" ]; then
               echo "$preset cached"
             else
-              echo "::warning::$preset did not complete"
+              echo "::warning::$preset completed but was not cached: a model call failed. Check the Cloud Run logs for 'llm ... attempt failed' (402 means the quota is used up) and the LLM secrets."
             fi
           done
