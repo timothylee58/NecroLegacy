@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     aws_region: str | None = None
     llm_primary_model: str | None = "openai.gpt-oss-120b-1:0"
     llm_primary_vision: bool = False
-    llm_fallback_model: str | None = "global.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    llm_fallback_model: str | None = "global.anthropic.claude-sonnet-5-5"
     llm_fallback_vision: bool = True
     # Sent as `reasoning_effort` on OpenAI-compatible calls only when set. Per model, because values differ:
     # Qwen on Groq accepts "none" (instruct mode), gpt-oss only low/medium/high.

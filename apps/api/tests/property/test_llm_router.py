@@ -20,7 +20,7 @@ API_KEY = "openai-compatible-secret-canary-456"
 BODY_CANARY = "response-body-canary-789"
 REGION = "us-east-1"
 PRIMARY_MODEL = "openai.gpt-oss-120b-1:0"
-FALLBACK_MODEL = "global.anthropic.claude-sonnet-4-5-20250929-v1:0"
+FALLBACK_MODEL = "global.anthropic.claude-sonnet-5-5"
 COMPAT_URL = "https://llm.test/v1/chat/completions"
 
 

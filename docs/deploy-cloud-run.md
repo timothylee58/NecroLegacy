@@ -159,7 +159,7 @@ tesseract pass is unsure, each cell is read again at 0.6x and 0.5x and keeps its
 shrinking fuses dot-matrix dots into strokes. The faded dot-matrix preset goes from a mean confidence of 0.35 to
 0.86 this way, so it no longer calls the vision model at all; its smudged, torn and faded cells stay low-confidence
 in the Vision X-Ray. Only images that stay unsure after that pass go to the vision model. For comparison, the Bedrock setup costs about $0.002 per autopsy with
-`gpt-oss-120b` and about $0.03 to $0.07 when the Claude Sonnet 4.5 fallback answers.
+`gpt-oss-120b` and about $0.03 when the Claude Sonnet 5.5 fallback answers.
 
 ## Large files
 
@@ -200,10 +200,10 @@ list first, and whether it accepts `reasoning_effort` (AxForge rejects unknown f
 
 Bedrock replaces the free LLM with metered AWS models. The app already speaks it (`LLM_PROVIDER=bedrock`, the Converse
 API, SigV4 signing), so this is configuration only. Text goes to `openai.gpt-oss-120b-1:0`; images go to Claude Sonnet
-4.5, because gpt-oss cannot read them and the router skips a text-only model for image requests.
+5.5 (`global.anthropic.claude-sonnet-5-5`), because gpt-oss cannot read them and the router skips a text-only model for
+image requests. Claude is also the fallback if gpt-oss fails.
 
-Roughly $0.002 per autopsy on gpt-oss and $0.03 to $0.07 when Claude answers (estimates; see the Bedrock pricing page).
-There is no free tier, so set an AWS budget alert first (Billing, Budgets, for example $5 with emails at 50% and 100%).
+There is no free tier, so set the budget alert and the automatic cut-off (step 7) before the first call.
 
 ### Choosing the models
 
@@ -214,21 +214,19 @@ from price trackers otherwise; check the pricing page before relying on them.
 | Model | Input / output | About per 1,000 autopsies | Notes |
 |---|---|---|---|
 | `openai.gpt-oss-120b-1:0` (default primary) | $0.15 / $0.60 | $1.60 | Text only. Plenty for short root-cause blurbs |
-| `global.anthropic.claude-sonnet-4-5-20250929-v1:0` (default fallback) | $3 / $15 | $37.50 | Reads images |
-| `global.anthropic.claude-sonnet-5-5` | $2 / $10 (geo `us.` profile: $2.20 / $11) | $25 | Reads images; a third cheaper than Sonnet 4.5 |
+| `global.anthropic.claude-sonnet-5-5` (default fallback) | $2 / $10 (geo `us.` profile: $2.20 / $11) | $25 | Reads images |
+| `global.anthropic.claude-sonnet-4-5-20250929-v1:0` (previous default) | $3 / $15 | $37.50 | A third dearer than 5.5 |
 | `global.xai.grok-4.7` | $2 / $6 | $17 to $53 | Always reasons, so the output count is unpredictable; see below |
 
 Text goes to the primary, so the fallback only costs money when the primary fails or an image needs reading, and the
-dot-matrix preset is read locally now. gpt-oss for text and Sonnet 5.5 for images is the cheapest sensible pair.
+dot-matrix preset is read locally now.
 
-**Sonnet 5.5 as the fallback.** Set `gh variable set LLM_FALLBACK_MODEL --body global.anthropic.claude-sonnet-5-5`, and in
-the policy of step 3 replace `claude-sonnet-4-5-20250929-v1:0` with `claude-sonnet-5-5` in the three Claude statements
-(the profile id and the two model ARNs). It is billed through AWS Marketplace, so its charges show up under Anthropic in
-Cost Explorer, not under Bedrock. Whether it asks for the first-time form depends on the model; the console says.
+**Back to Sonnet 4.5.** Set `LLM_FALLBACK_MODEL` to its id and swap `claude-sonnet-5-5` for
+`claude-sonnet-4-5-20250929-v1:0` in the three Claude statements of `docs/aws/bedrock-invoke-policy.json`.
 
 **Grok 4.7 is not a good fit here.** Its reasoning is always on (default effort `high`), and those tokens are billed as
 output and count against the app's 4,096-token reply cap, so a short answer can be cut off. The app does not send
-`reasoning_effort` to Bedrock yet (only to OpenAI-compatible endpoints), and a new IAM resource pattern applies
+`reasoning_effort` to Bedrock yet (only to OpenAI-compatible endpoints), and a different IAM resource pattern applies
 (`inference-profile/global.xai.grok-4.7` and `foundation-model/xai.grok-4.7` in every region). Nothing in this
 pipeline needs a long-horizon reasoning model.
 
@@ -243,79 +241,38 @@ region in every step below.
 The old "Model access" page is gone; serverless models switch on at first use.
 
 - **gpt-oss-120b**: nothing to do. It needs no AWS Marketplace subscription.
-- **Claude Sonnet 4.5**: Anthropic wants a first-time use-case form once per AWS account. In the Bedrock console
-  (right region), open **Model catalog**, choose **Claude Sonnet 4.5**, open it in the **Playground**, fill in the form
-  (a description of the use and a website; your GitHub repository URL is fine), then send one test message. That first
-  call starts the Marketplace subscription, which needs `aws-marketplace:Subscribe` and `ViewSubscriptions` on the
-  identity making it (an admin user has them) and a valid payment method on the account. Allow up to 15 minutes; until
-  then calls may return `AccessDeniedException`.
+- **Claude Sonnet 5.5**: it is sold through AWS Marketplace and billed by Anthropic. In the Bedrock console (right
+  region), open **Model catalog**, choose **Claude Sonnet 5.5**, open it in the **Playground**, and send one test
+  message. That first call starts the Marketplace subscription, which needs `aws-marketplace:Subscribe` and
+  `ViewSubscriptions` on the identity making it (an admin user has them) and a valid payment method on the account.
+  Anthropic asks for a first-time use-case form for its older models (a description of the use and a website; your
+  GitHub URL is fine). The console shows the form if this model needs it. Allow up to 15 minutes; until then calls may
+  return `AccessDeniedException`.
 
 The IAM user in step 3 does not need Marketplace permissions: they are only required for the first use in an account.
 
-### 3. Create an IAM user that can only invoke those two models
+### 3. Create an IAM user that can only invoke those models
 
-Save this as `necro-bedrock-policy.json`, replacing `<ACCOUNT_ID>` (12 digits) and the region if you chose another. The
-first statement is the account's `default` project: every Bedrock inference call is authorized against the model *and* the
-project, and without this one all calls fail with `AccessDenied`. The second is gpt-oss. The last three are what a *global* inference profile needs (the profile in your region, the
-model in your region, and the region-less global model), each restricted to this profile.
+The policy is `docs/aws/bedrock-invoke-policy.json`. Replace `<ACCOUNT_ID>` (12 digits) and, if you chose another
+region, `us-east-1`. Every inference call is authorized against the model *and* the project, so the first statement is
+the account's `default` project; without it every call fails with `AccessDenied`.
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "InvokeInTheDefaultProject",
-      "Effect": "Allow",
-      "Action": "bedrock:InvokeModel",
-      "Resource": "arn:aws:bedrock:us-east-1:<ACCOUNT_ID>:project/default"
-    },
-    {
-      "Sid": "InvokeGptOss",
-      "Effect": "Allow",
-      "Action": "bedrock:InvokeModel",
-      "Resource": "arn:aws:bedrock:us-east-1::foundation-model/openai.gpt-oss-120b-1:0"
-    },
-    {
-      "Sid": "ClaudeGlobalProfile",
-      "Effect": "Allow",
-      "Action": "bedrock:InvokeModel",
-      "Resource": "arn:aws:bedrock:us-east-1:<ACCOUNT_ID>:inference-profile/global.anthropic.claude-sonnet-4-5-20250929-v1:0",
-      "Condition": { "StringEquals": { "aws:RequestedRegion": "us-east-1" } }
-    },
-    {
-      "Sid": "ClaudeRegionalModel",
-      "Effect": "Allow",
-      "Action": "bedrock:InvokeModel",
-      "Resource": "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
-      "Condition": {
-        "StringEquals": {
-          "aws:RequestedRegion": "us-east-1",
-          "bedrock:InferenceProfileArn": "arn:aws:bedrock:us-east-1:<ACCOUNT_ID>:inference-profile/global.anthropic.claude-sonnet-4-5-20250929-v1:0"
-        }
-      }
-    },
-    {
-      "Sid": "ClaudeGlobalModel",
-      "Effect": "Allow",
-      "Action": "bedrock:InvokeModel",
-      "Resource": "arn:aws:bedrock:::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
-      "Condition": {
-        "StringEquals": {
-          "aws:RequestedRegion": "unspecified",
-          "bedrock:InferenceProfileArn": "arn:aws:bedrock:us-east-1:<ACCOUNT_ID>:inference-profile/global.anthropic.claude-sonnet-4-5-20250929-v1:0"
-        }
-      }
-    }
-  ]
-}
-```
+| Statement | What it allows |
+|---|---|
+| `InvokeInTheDefaultProject` | Inference at all, in the account's default project |
+| `InvokeGptOss` | The gpt-oss-120b model in the region |
+| `ClaudeGlobalProfile`, `ClaudeRegionalModel`, `ClaudeGlobalModel` | The three resources a *global* inference profile needs: the profile in your region, the model in your region, and the region-less global model, each tied to that profile |
 
 `bedrock:InvokeModel` also covers the Converse API the app uses. If your organization has a Service Control Policy that
 denies regions, it must allow `aws:RequestedRegion` = `unspecified`, which global profiles use.
 
+In the console: **IAM, Policies, Create policy, JSON**, paste the file (this copies it with your account id filled in on
+macOS: `sed "s/<ACCOUNT_ID>/123456789012/g" docs/aws/bedrock-invoke-policy.json | pbcopy`), name it
+`necro-bedrock-invoke`; then **Users, Create user** `necro-bedrock` (no console access) and attach that policy. Or:
+
 ```sh
 aws iam create-user --user-name necro-bedrock
-aws iam put-user-policy --user-name necro-bedrock --policy-name invoke-two-models --policy-document file://necro-bedrock-policy.json
+aws iam put-user-policy --user-name necro-bedrock --policy-name invoke-two-models --policy-document file://policy.json
 ```
 
 ### 4. Create the access key and store it in Secret Manager
@@ -344,7 +301,7 @@ Run each in a subshell so the keys never reach your shell history (paste them wh
 
 ```sh
 ( read -rs "AWS_ACCESS_KEY_ID?Key id: "; read -rs "AWS_SECRET_ACCESS_KEY?Secret: "; export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION=us-east-1
-  for m in openai.gpt-oss-120b-1:0 global.anthropic.claude-sonnet-4-5-20250929-v1:0; do
+  for m in openai.gpt-oss-120b-1:0 global.anthropic.claude-sonnet-5-5; do
     aws bedrock-runtime converse --model-id "$m" --messages '[{"role":"user","content":[{"text":"Reply with ok."}]}]' \
       --query 'output.message.content[-1].text' --output text
   done )
@@ -366,17 +323,54 @@ workflow step runs the three presets and warns if one completes without being ca
 To go back to the free tier: `gh variable set LLM_PROVIDER --body openai_compatible` and redeploy. Nothing of Bedrock is
 left on the service.
 
+### 7. Watch the spend and cap it
+
+Claude is billed through AWS Marketplace, so its charges do **not** appear under the Amazon Bedrock line. They show as a
+product such as "Claude Sonnet 5.5 (Amazon Bedrock Edition)", sold by Anthropic. gpt-oss charges do appear under Amazon
+Bedrock.
+
+**See it.** Billing and Cost Management, Cost Explorer: set the range to the last 7 days, group by **Service**, and leave
+the filters empty. To isolate Claude, filter **Billing entity = AWS Marketplace**. Data lags by up to a day.
+
+**Alert on all of it.** The $5 budget from the start must have no Service filter. A budget filtered to Amazon Bedrock
+would not count the Claude charges.
+
+**Cut it off automatically.** A budget action can attach a deny policy to `necro-bedrock` when spend crosses a threshold,
+so a runaway loop or an abused public demo stops at a known amount. With no model access the app still works: the
+deterministic findings and the local OCR do not need a model, and explanations are marked skipped.
+
+1. **IAM, Policies, Create policy, JSON**: paste `docs/aws/budget-deny-bedrock.json`, name it `necro-bedrock-deny`. This
+   is the policy the action will attach; it is not attached to anything yet.
+2. **IAM, Roles, Create role, Custom trust policy**: paste `docs/aws/budget-action-role-trust.json` (fill in your account
+   id). On the permissions step choose **Create policy**, paste `docs/aws/budget-action-role-permissions.json` (it can only
+   attach and detach policies on the one user `necro-bedrock`), then name the role `necro-budget-action`.
+3. **Billing and Cost Management, Budgets**: open the $5 budget, **Edit**, then in the alerts step add a threshold at
+   **80%** of the budgeted amount, based on **Actual**. Under **Attach actions** choose **Add action**, then **IAM
+   policy**: pick the role `necro-budget-action`, the policy `necro-bedrock-deny` and the user `necro-bedrock`, and set
+   **Automatically run the action** to Yes. Save.
+
+The person setting this up needs the managed policy `AWSBudgetsActionsWithAWSResourceControlAccess` (an admin user already
+has what it grants). Budgets refresh up to three times a day, so spend can pass the threshold before the action runs;
+at about $0.03 per Claude-answered autopsy the overshoot is small. To turn the model back on after a cut-off, detach
+`necro-bedrock-deny` from the user (IAM, Users, `necro-bedrock`, Permissions) or wait for the next month's budget.
+
+**Optional: report by app.** Tag the user and activate the tag so Cost Explorer can group by it:
+`aws iam tag-user --user-name necro-bedrock --tags Key=app,Value=necrolegacy`, then in Billing, **Cost allocation tags**,
+filter by type **IAM principal** and activate `app`. A tag only appears after the user has made a call, may take a day to
+become selectable and another day to fill in, and does not apply backwards. I could not confirm that it also covers the
+Marketplace-billed Claude charges, so rely on the Billing entity filter for those.
+
 ### If it fails
 
 | Log line or error | Cause | Fix |
 |---|---|---|
-| `AccessDeniedException ... on resource ...:project/default` | The project statement is missing from the policy | Add `InvokeInTheDefaultProject` (step 3) |
-| `AccessDeniedException` on Claude, right after setup | Subscription still finishing, or the use-case form is pending | Wait 15 minutes; check the email AWS sends; call `GetFoundationModelAvailability` |
+| `AccessDeniedException ... on resource ...:project/default` | The project statement is missing from the policy | Use the current `docs/aws/bedrock-invoke-policy.json` |
+| `AccessDeniedException` on Claude, right after setup | Subscription still finishing, or a use-case form is pending | Wait 15 minutes; check the email AWS sends; call `GetFoundationModelAvailability` |
 | `AccessDeniedException ... is not authorized to perform bedrock:InvokeModel on ... inference-profile/global...` | One of the three Claude statements is missing or the account id or region is wrong | Compare the ARN in the error with the policy |
 | `ValidationException: The provided model identifier is invalid` | The model is not served in that region | Pick a region from step 1 |
 | `ThrottlingException` | Default quota for a new account is low | Request an increase in Service Quotas (Bedrock) |
 | `LLM disabled: AWS credentials` in the Cloud Run log | The secrets are missing or unreadable by the runtime account | Re-check step 4 and the `secretAccessor` bindings |
-| `llm primary attempt failed ... http_403` | Same as the first two rows, seen from the app | Same fixes |
+| `llm primary attempt failed ... http_403` right after the budget alert fired | The budget action attached `necro-bedrock-deny` | Detach it, as described in step 7 |
 
 ## Before a live demo
 

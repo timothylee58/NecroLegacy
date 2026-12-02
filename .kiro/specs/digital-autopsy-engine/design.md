@@ -30,7 +30,7 @@ Decisions that were open and are now closed:
 
 ### Assumptions
 
-1. The default LLM_Transport is the Amazon Bedrock Converse API (`POST https://bedrock-runtime.{AWS_REGION}.amazonaws.com/model/{modelId}/converse`), signed with AWS SigV4 by `botocore` from the standard credential chain and sent over the async `httpx` client (boto3 is synchronous, and `respx` stubs stay usable). The primary is the open-weight `openai.gpt-oss-120b-1:0`, which is text-only; the fallback is Claude Sonnet 4.5 through the `global.anthropic.claude-sonnet-4-5-20250929-v1:0` inference profile, which accepts images. Both identifiers are settings; model availability differs by region and must be enabled in the AWS account.
+1. The default LLM_Transport is the Amazon Bedrock Converse API (`POST https://bedrock-runtime.{AWS_REGION}.amazonaws.com/model/{modelId}/converse`), signed with AWS SigV4 by `botocore` from the standard credential chain and sent over the async `httpx` client (boto3 is synchronous, and `respx` stubs stay usable). The primary is the open-weight `openai.gpt-oss-120b-1:0`, which is text-only; the fallback is Claude Sonnet 5.5 through the `global.anthropic.claude-sonnet-5-5` inference profile, which accepts images. Both identifiers are settings; model availability differs by region and must be enabled in the AWS account.
 2. `LLM_PROVIDER=openai_compatible` sends both models to `POST {LLM_BASE_URL}/chat/completions` with `image_url` data URIs and a bearer `LLM_API_KEY` (OpenRouter, Together, Groq, Fireworks or a self-hosted vLLM). Only the transport changes; routing, events and wire values are identical.
 3. Presets are authored as multi-record-type files (a 2-character record-type prefix) so that multiple entities and cross-entity foreign keys exist. They are produced by `scripts/generate_presets.py` with a fixed seed and are fully synthetic.
 4. Row numbers are 1-based positions in the parsed record list, with the header row counted as row 1 when present (for images, the grid row). Header rows are never entity data rows, so they never appear in anomalies.
@@ -795,7 +795,7 @@ export type SessionEvent =
 | `SUPABASE_DB_URL` | api | yes (start-fatal) | Postgres DSN |
 | `LLM_PROVIDER` | api | optional (invalid value warns and uses the default) | `bedrock` (or `openai_compatible`) |
 | `LLM_PRIMARY_MODEL`, `LLM_PRIMARY_VISION` | api | optional (blank model disables the primary) | `openai.gpt-oss-120b-1:0`, `false` |
-| `LLM_FALLBACK_MODEL`, `LLM_FALLBACK_VISION` | api | optional (blank model disables the fallback) | `global.anthropic.claude-sonnet-4-5-20250929-v1:0`, `true` |
+| `LLM_FALLBACK_MODEL`, `LLM_FALLBACK_VISION` | api | optional (blank model disables the fallback) | `global.anthropic.claude-sonnet-5-5`, `true` |
 | `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | api (bedrock) | optional (LLM disabled if region or credentials are missing; keys may come from a profile or IAM role instead) | – |
 | `LLM_BASE_URL`, `LLM_API_KEY` | api (openai_compatible) | optional (LLM disabled if missing) | – |
 | `OCR_ENGINE` | api | optional | `paddleocr` \| `tesseract`, default `paddleocr` |

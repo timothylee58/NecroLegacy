@@ -74,7 +74,7 @@ jobs:
           case "$LLM_PROVIDER" in
             bedrock)
               # gpt-oss only reads text, so images go to Claude; the router skips a text-only primary for them.
-              env_vars="WEB_ORIGIN=${WEB_ORIGIN}@LLM_PROVIDER=bedrock@AWS_REGION=${AWS_REGION}@LLM_PRIMARY_MODEL=${LLM_PRIMARY_MODEL:-openai.gpt-oss-120b-1:0}@LLM_PRIMARY_VISION=${LLM_PRIMARY_VISION:-false}@LLM_FALLBACK_MODEL=${LLM_FALLBACK_MODEL:-global.anthropic.claude-sonnet-4-5-20250929-v1:0}@LLM_FALLBACK_VISION=true@CLIENT_IP_HEADER=x-forwarded-for"
+              env_vars="WEB_ORIGIN=${WEB_ORIGIN}@LLM_PROVIDER=bedrock@AWS_REGION=${AWS_REGION}@LLM_PRIMARY_MODEL=${LLM_PRIMARY_MODEL:-openai.gpt-oss-120b-1:0}@LLM_PRIMARY_VISION=${LLM_PRIMARY_VISION:-false}@LLM_FALLBACK_MODEL=${LLM_FALLBACK_MODEL:-global.anthropic.claude-sonnet-5-5}@LLM_FALLBACK_VISION=true@CLIENT_IP_HEADER=x-forwarded-for"
               secrets="${secrets},AWS_ACCESS_KEY_ID=necro-aws-key-id:latest,AWS_SECRET_ACCESS_KEY=necro-aws-secret:latest"
               ;;
             openai_compatible)
