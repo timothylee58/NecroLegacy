@@ -205,6 +205,33 @@ API, SigV4 signing), so this is configuration only. Text goes to `openai.gpt-oss
 Roughly $0.002 per autopsy on gpt-oss and $0.03 to $0.07 when Claude answers (estimates; see the Bedrock pricing page).
 There is no free tier, so set an AWS budget alert first (Billing, Budgets, for example $5 with emails at 50% and 100%).
 
+### Choosing the models
+
+Cost per 1,000 autopsies, assuming about 2,500 input and 2,000 output tokens each (the real figure varies with the
+file; reasoning tokens count as output). Prices are per million tokens, from AWS's pricing page where it lists them and
+from price trackers otherwise; check the pricing page before relying on them.
+
+| Model | Input / output | About per 1,000 autopsies | Notes |
+|---|---|---|---|
+| `openai.gpt-oss-120b-1:0` (default primary) | $0.15 / $0.60 | $1.60 | Text only. Plenty for short root-cause blurbs |
+| `global.anthropic.claude-sonnet-4-5-20250929-v1:0` (default fallback) | $3 / $15 | $37.50 | Reads images |
+| `global.anthropic.claude-sonnet-5-5` | $2 / $10 (geo `us.` profile: $2.20 / $11) | $25 | Reads images; a third cheaper than Sonnet 4.5 |
+| `global.xai.grok-4.7` | $2 / $6 | $17 to $53 | Always reasons, so the output count is unpredictable; see below |
+
+Text goes to the primary, so the fallback only costs money when the primary fails or an image needs reading, and the
+dot-matrix preset is read locally now. gpt-oss for text and Sonnet 5.5 for images is the cheapest sensible pair.
+
+**Sonnet 5.5 as the fallback.** Set `gh variable set LLM_FALLBACK_MODEL --body global.anthropic.claude-sonnet-5-5`, and in
+the policy of step 3 replace `claude-sonnet-4-5-20250929-v1:0` with `claude-sonnet-5-5` in the three Claude statements
+(the profile id and the two model ARNs). It is billed through AWS Marketplace, so its charges show up under Anthropic in
+Cost Explorer, not under Bedrock. Whether it asks for the first-time form depends on the model; the console says.
+
+**Grok 4.7 is not a good fit here.** Its reasoning is always on (default effort `high`), and those tokens are billed as
+output and count against the app's 4,096-token reply cap, so a short answer can be cut off. The app does not send
+`reasoning_effort` to Bedrock yet (only to OpenAI-compatible endpoints), and a new IAM resource pattern applies
+(`inference-profile/global.xai.grok-4.7` and `foundation-model/xai.grok-4.7` in every region). Nothing in this
+pipeline needs a long-horizon reasoning model.
+
 ### 1. Pick one region that serves both models
 
 gpt-oss-120b runs in the region you call (no cross-region profile), and the Claude profile `global.anthropic...` routes
@@ -228,13 +255,20 @@ The IAM user in step 3 does not need Marketplace permissions: they are only requ
 ### 3. Create an IAM user that can only invoke those two models
 
 Save this as `necro-bedrock-policy.json`, replacing `<ACCOUNT_ID>` (12 digits) and the region if you chose another. The
-first statement is gpt-oss. The other three are what a *global* inference profile needs (the profile in your region, the
+first statement is the account's `default` project: every Bedrock inference call is authorized against the model *and* the
+project, and without this one all calls fail with `AccessDenied`. The second is gpt-oss. The last three are what a *global* inference profile needs (the profile in your region, the
 model in your region, and the region-less global model), each restricted to this profile.
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [
+    {
+      "Sid": "InvokeInTheDefaultProject",
+      "Effect": "Allow",
+      "Action": "bedrock:InvokeModel",
+      "Resource": "arn:aws:bedrock:us-east-1:<ACCOUNT_ID>:project/default"
+    },
     {
       "Sid": "InvokeGptOss",
       "Effect": "Allow",
@@ -336,6 +370,7 @@ left on the service.
 
 | Log line or error | Cause | Fix |
 |---|---|---|
+| `AccessDeniedException ... on resource ...:project/default` | The project statement is missing from the policy | Add `InvokeInTheDefaultProject` (step 3) |
 | `AccessDeniedException` on Claude, right after setup | Subscription still finishing, or the use-case form is pending | Wait 15 minutes; check the email AWS sends; call `GetFoundationModelAvailability` |
 | `AccessDeniedException ... is not authorized to perform bedrock:InvokeModel on ... inference-profile/global...` | One of the three Claude statements is missing or the account id or region is wrong | Compare the ARN in the error with the policy |
 | `ValidationException: The provided model identifier is invalid` | The model is not served in that region | Pick a region from step 1 |

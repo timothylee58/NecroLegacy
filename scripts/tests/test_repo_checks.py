@@ -111,3 +111,28 @@ def test_repository_passes_its_own_checks() -> None:
     root = Path(__file__).resolve().parents[2]
     assert check_manifests.check(root) == []
     assert check_kiro_ignore.check(root) == []
+
+
+def test_bedrock_policy_in_the_deploy_docs_covers_every_resource_the_workflow_deploys():
+    """Every Converse call is authorized against the model and the project, so the policy the docs tell people to
+    attach must name the default project and the two model ids the workflow sets by default."""
+    import re
+
+    root = Path(__file__).resolve().parents[2]
+    docs = (root / "docs/deploy-cloud-run.md").read_text()
+    workflow = (root / ".github/workflows/deploy-api.yml").read_text()
+    block = re.search(r"```json\n(\{\n  \"Version\".*?\n\})\n```", docs, re.S)
+    assert block, "the IAM policy block moved or lost its format"
+    policy = json.loads(block.group(1).replace("<ACCOUNT_ID>", "123456789012"))
+    resources = [r for s in policy["Statement"] for r in ([s["Resource"]] if isinstance(s["Resource"], str) else s["Resource"])]
+    assert {s["Action"] for s in policy["Statement"]} == {"bedrock:InvokeModel"}
+
+    assert "arn:aws:bedrock:us-east-1:123456789012:project/default" in resources
+    primary = re.search(r"LLM_PRIMARY_MODEL:-(openai[^}]+)}", workflow).group(1)
+    fallback = re.search(r"LLM_FALLBACK_MODEL:-(global\.anthropic[^}]+)}", workflow).group(1)
+    assert f"arn:aws:bedrock:us-east-1::foundation-model/{primary}" in resources
+    assert f"arn:aws:bedrock:us-east-1:123456789012:inference-profile/{fallback}" in resources
+    # A global profile also needs the model itself, in the region and region-less, tied to that profile.
+    model = fallback.removeprefix("global.")
+    assert f"arn:aws:bedrock:us-east-1::foundation-model/{model}" in resources
+    assert f"arn:aws:bedrock:::foundation-model/{model}" in resources
