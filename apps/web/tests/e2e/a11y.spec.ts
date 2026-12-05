@@ -29,7 +29,7 @@ test.describe("keyboard and preset flow", () => {
   test("keyboard-only: dialog traps focus, preset via keyboard reaches results, drawer opens and returns focus", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
 
@@ -57,7 +57,7 @@ test.describe("keyboard and preset flow", () => {
   });
 
   test("preset to results shows entities, summary and generated code", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await choosePreset(page, LEDGER);
     await expect(page.getByRole("list", { name: "Entities" }).getByRole("button")).not.toHaveCount(0);
     await expect(page.locator("#autopsy-summary")).toBeAttached();
@@ -67,7 +67,7 @@ test.describe("keyboard and preset flow", () => {
 
 test.describe("Vision X-Ray", () => {
   test("toggle shows dashed flagged rectangles and responds to keyboard", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await choosePreset(page, MANIFEST);
     const toggle = page.getByRole("button", { name: "Vision X-Ray" });
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -99,7 +99,7 @@ test.describe("Vision X-Ray", () => {
 
 test.describe("drawer", () => {
   test("opens from entity list with fields and closes with Escape", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await choosePreset(page, LEDGER);
     await page.getByRole("list", { name: "Entities" }).getByRole("button").first().click();
     const drawer = page.getByRole("dialog");
@@ -113,7 +113,7 @@ test.describe("drawer", () => {
 test.describe("WebGL unavailable", () => {
   test("falls back to the entity list and a status message", async ({ page }) => {
     await disableWebGL(page);
-    await page.goto("/");
+    await page.goto("/workbench");
     await choosePreset(page, LEDGER);
     await expect(page.getByText("3D rendering is unavailable")).toBeVisible();
     await expect(page.locator("canvas")).toHaveCount(0);
@@ -126,7 +126,7 @@ test.describe("zoom 100/150/200%", () => {
   for (const zoom of [1, 1.5, 2]) {
     test(`no horizontal scroll at ${zoom * 100}% (text and image)`, async ({ page }) => {
       await page.setViewportSize({ width: Math.round(1280 / zoom), height: 800 });
-      await page.goto("/");
+      await page.goto("/workbench");
       const fits = () =>
         page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
       await choosePreset(page, LEDGER);
@@ -143,7 +143,7 @@ test.describe("zoom 100/150/200%", () => {
 
 test.describe("axe-core", () => {
   test("empty state (dialog dismissed)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toBeHidden();
@@ -151,19 +151,19 @@ test.describe("axe-core", () => {
   });
 
   test("empty state with dropzone open", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await expect(page.getByRole("dialog")).toBeVisible();
     await expectNoViolations(page);
   });
 
   test("loaded text session", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await choosePreset(page, LEDGER);
     await expectNoViolations(page);
   });
 
   test("loaded image session with X-Ray on", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await choosePreset(page, MANIFEST);
     await page.getByRole("button", { name: "Vision X-Ray" }).click();
     await expect(page.locator('svg[role="img"]')).toBeVisible();
@@ -171,7 +171,7 @@ test.describe("axe-core", () => {
   });
 
   test("open drawer", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await choosePreset(page, LEDGER);
     await page.getByRole("list", { name: "Entities" }).getByRole("button").first().click();
     await expect(page.getByRole("dialog")).toBeVisible();
@@ -180,7 +180,7 @@ test.describe("axe-core", () => {
 
   test("WebGL unavailable", async ({ page }) => {
     await disableWebGL(page);
-    await page.goto("/");
+    await page.goto("/workbench");
     await choosePreset(page, LEDGER);
     await expect(page.getByText("3D rendering is unavailable")).toBeVisible();
     await expectNoViolations(page);

@@ -1,0 +1,100 @@
+1
+00:00:01,066 --> 00:00:02,848
+Your legacy data is rotting.
+
+2
+00:00:02,898 --> 00:00:08,277
+NecroLegacy is a digital autopsy workbench that finds silent data rot in old COBOL,
+
+3
+00:00:08,327 --> 00:00:10,436
+point of sale, and batch systems.
+
+4
+00:00:12,068 --> 00:00:17,857
+Five procedures always run in the same order: a vision extractor, a schema archaeologist,
+
+5
+00:00:17,907 --> 00:00:21,596
+an ML rot scorer, a rot detector, and an API resurrector.
+
+6
+00:00:21,646 --> 00:00:25,007
+Deterministic checks and machine learning run first.
+
+7
+00:00:25,057 --> 00:00:28,025
+The language model only explains the findings.
+
+8
+00:00:28,075 --> 00:00:29,730
+It never computes a score.
+
+9
+00:00:29,780 --> 00:00:34,191
+Bring fixed width dumps, mainframe exports, or scans of old reports.
+
+10
+00:00:36,418 --> 00:00:40,564
+Let's open the workbench and run an autopsy on a synthetic mainframe ledger.
+
+11
+00:00:42,868 --> 00:00:46,554
+The pipeline runs step by step, and the case file fills in.
+
+12
+00:00:46,604 --> 00:00:49,277
+Orphan foreign keys, byte offset overflows,
+
+13
+00:00:49,327 --> 00:00:54,090
+and negative inventory are always flagged critical, with an icon and a word,
+
+14
+00:00:54,140 --> 00:00:55,230
+never color alone.
+
+15
+00:01:06,735 --> 00:01:11,847
+Select any entity to see its fields, byte offsets, and the exact anomalies found.
+
+16
+00:01:11,897 --> 00:01:14,269
+Every control works from the keyboard.
+
+17
+00:01:18,855 --> 00:01:23,660
+Then NecroLegacy generates a typed FastAPI wrapper around the recovered schema,
+
+18
+00:01:23,710 --> 00:01:25,688
+syntax checked before you see it.
+
+19
+00:01:31,479 --> 00:01:33,821
+Scanned documents get the Vision X-Ray.
+
+20
+00:01:33,871 --> 00:01:35,969
+Confident regions are marked green.
+
+21
+00:01:36,019 --> 00:01:41,612
+Low confidence or defective regions are dashed crimson, so nothing hides behind color alone.
+
+22
+00:01:41,662 --> 00:01:43,575
+All demo data here is synthetic.
+
+23
+00:01:59,737 --> 00:02:00,725
+NecroLegacy.
+
+24
+00:02:00,775 --> 00:02:04,097
+Find silent data rot in legacy systems.
+
+25
+00:02:04,147 --> 00:02:06,172
+Built for Kiroween 2026.
+

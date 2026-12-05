@@ -26,6 +26,7 @@ Results appear as a coroner's notice, an interactive 3D Autopsy Table (healthy e
 - **Spec-driven:** a 19-requirement spec (EARS acceptance criteria), a design document and a 28-task plan. Kiro worked through the tasks one by one.
 - **Steering files:** three always-on files (stack, product rules, code standards) kept every change on the same rules, such as "deterministic checks and ML scoring run before any LLM call; LLMs explain findings and never compute scores".
 - **MCP server:** a Kiro tool for querying rot without leaving the editor.
+- **Property-based testing:** Hypothesis properties cover the fixed-width parser and the rot detector's critical-severity rules.
 - **Stack:** Next.js 15, React 19, Three.js, Framer Motion; FastAPI, LangGraph, OpenCV, scikit-learn, Pydantic v2; Neon Postgres with pgvector; Upstash Redis; deployed on Google Cloud Run and Render. The LLM router speaks Amazon Bedrock or any OpenAI-compatible endpoint, and runs on a free tier in the live deployment.
 
 ## Challenges
@@ -36,7 +37,7 @@ Results appear as a coroner's notice, an interactive 3D Autopsy Table (healthy e
 
 ## Accomplishments
 
-- 270 API tests, 145 web unit tests, 16 browser end-to-end tests with accessibility checks, and 21 MCP tests, all green in CI.
+- 283 API tests, 145 web unit tests, 16 browser end-to-end tests with accessibility checks, and 21 MCP tests, all green in CI.
 - A live smoke test of the deployed site (24 checks) that covers all three presets, search, code download, the X-Ray and mobile layout.
 - Keyboard and screen-reader equivalents for every 3D interaction, and a reduced-motion path for every animation.
 

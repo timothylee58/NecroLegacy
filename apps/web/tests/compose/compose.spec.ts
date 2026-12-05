@@ -6,7 +6,7 @@ const DONE = "api_resurrector: completed";
 
 test.describe("web against docker-compose API", () => {
   test("keyboard-only preset flow reaches results", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await expect(page.getByRole("button", { name: /Drop files here/ })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("radio", { name: LEDGER })).toBeFocused();
@@ -16,7 +16,7 @@ test.describe("web against docker-compose API", () => {
   });
 
   test("file upload reaches results", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await page.locator('input[type="file"]').setInputFiles({
       name: "ledger.csv",
       mimeType: "text/csv",
@@ -27,7 +27,7 @@ test.describe("web against docker-compose API", () => {
   });
 
   test("Vision X-Ray toggles over the real image preset", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/workbench");
     await page.getByRole("radio", { name: MANIFEST }).click();
     await expect(page.getByText(DONE)).toBeVisible({ timeout: 60_000 });
     const image = page.getByRole("img", { name: "Uploaded legacy document" });
@@ -48,7 +48,7 @@ test.describe("web against docker-compose API", () => {
       }
       await route.continue();
     });
-    await page.goto("/");
+    await page.goto("/workbench");
     await page.getByRole("radio", { name: LEDGER }).click();
     await expect(page.getByText(DONE)).toBeVisible({ timeout: 60_000 });
     expect(aborted).toBe(true);
